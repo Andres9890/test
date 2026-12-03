@@ -1,2 +1,2 @@
-0 0 * * *  https://github.com/github/dmca
-0 1 * * *  https://github.com/boykopovar/AnyPS5
+13 0 * * *  https://github.com/github/dmca
+13 1 * * *  https://github.com/boykopovar/AnyPS5
