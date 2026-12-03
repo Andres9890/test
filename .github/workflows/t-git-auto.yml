@@ -11,8 +11,8 @@ on:
 
   schedule:
     # Cron times are UTC. Every cron used in repos.txt must be listed here.
-    - cron: '0 0 * * *'
-    - cron: '0 1 * * *'
+    - cron: '13 0 * * *'
+    - cron: '13 1 * * *'
 
 permissions: {}
 
