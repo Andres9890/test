@@ -8,6 +8,10 @@ on:
         description: Repository URL to archive (leave empty to archive everything in repos.txt)
         required: false
         type: string
+      args:
+        description: iagitbetter args for the URL above (leave empty for the defaults)
+        required: false
+        type: string
 
   schedule:
     # Cron times are UTC. Every cron used in repos.txt must be listed here.
@@ -37,20 +41,26 @@ jobs:
         id: read
         env:
           INPUT_URL: ${{ inputs.url }}
+          INPUT_ARGS: ${{ inputs.args }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           if [ -n "$INPUT_URL" ]; then
-            jq -nc --arg u "$INPUT_URL" '[$u]' > repos.json
+            jq -nc --arg u "$INPUT_URL" --arg a "$INPUT_ARGS" \
+              '[{url: $u, args: ($a | split(" ") | map(select(. != "")))}]' > repos.json
           else
             awk -v sched="$SCHEDULE" '
               BEGIN { gsub(/[ \t]+/, " ", sched); sub(/^ /, "", sched); sub(/ $/, "", sched) }
               { sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
               $0 == "" || /^#/ { next }
               {
-                url = $NF; cron = ""
-                for (i = 1; i < NF; i++) cron = cron (i > 1 ? " " : "") $i
-                if ((sched == "" || cron == "" || cron == sched) && !seen[url]++) print url
-              }' repos.txt | jq -Rnc '[inputs]' > repos.json
+                # [minute hour day month weekday] URL [args...]
+                cron = ""; u = 1
+                if ($1 ~ /^[0-9*\/,-]+$/ && NF >= 6) { cron = $1 " " $2 " " $3 " " $4 " " $5; u = 6 }
+                url = $u; args = ""
+                for (i = u + 1; i <= NF; i++) args = args (i > u + 1 ? " " : "") $i
+                if ((sched == "" || cron == "" || cron == sched) && !seen[url]++) print url "\t" args
+              }' repos.txt \
+              | jq -Rnc '[inputs | split("\t") | {url: .[0], args: (.[1] // "" | split(" ") | map(select(. != "")))}]' > repos.json
           fi
           echo "Repos: $(cat repos.json)"
           echo "repos=$(cat repos.json)" >> "$GITHUB_OUTPUT"
@@ -58,17 +68,18 @@ jobs:
   archive:
     needs: list
     if: ${{ needs.list.outputs.repos != '[]' }}
-    name: Archive ${{ matrix.repo }}
+    name: Archive ${{ matrix.repo.url }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         repo: ${{ fromJSON(needs.list.outputs.repos) }}
     concurrency:
-      group: git-auto-archive-${{ matrix.repo }}
+      group: git-auto-archive-${{ matrix.repo.url }}
       cancel-in-progress: false
     env:
-      REPO_URL: ${{ matrix.repo }}
+      REPO_URL: ${{ matrix.repo.url }}
+      REPO_ARGS: ${{ toJSON(matrix.repo.args) }}
 
     steps:
       - name: Set up Python
@@ -98,7 +109,13 @@ jobs:
 
       - name: Run iagitbetter
         id: iagitbetter
-        run: iagitbetter --all-branches --releases 5 -- "$REPO_URL"
+        run: |
+          mapfile -t ARGS < <(jq -r '.[]' <<< "$REPO_ARGS")
+          if [ "${#ARGS[@]}" -eq 0 ]; then
+            ARGS=(--all-branches --releases 5)
+          fi
+          echo "iagitbetter ${ARGS[*]} -- $REPO_URL"
+          iagitbetter "${ARGS[@]}" -- "$REPO_URL"
 
       - name: Run iagitup
         if: ${{ !cancelled() && (steps.iagitbetter.outcome == 'success' || steps.iagitbetter.outcome == 'failure') }}
