@@ -1,2 +1,1 @@
 13 0 * * *  https://github.com/github/dmca
-13 1 * * *  https://github.com/Andres9890/files --all-branches --releases --all-releases
